@@ -6,6 +6,7 @@
 */
 #pragma once
 #include <juce_audio_processors/juce_audio_processors.h>
+#include "TullyLicence.h"
 #include "MasterChain.h"
 #include "MasterPresets.h"
 #include "TullyUI.h"
@@ -49,7 +50,11 @@ public:
     kmaster::Chain chain;
     tui::ScopeBuffer scope;
 
+    // the host's bypass: the sound delayed by the reported latency, so the track stays in time
+    void processBlockBypassed (juce::AudioBuffer<float>& b, juce::MidiBuffer&) override { unlicensedDelay.process (b); }
+
 private:
+    tully::LatencyPassThrough unlicensedDelay;   // unlicensed / host-bypassed pass-through, delayed by the latency
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
     kmaster::Reader reader;
     int currentPreset = 0;

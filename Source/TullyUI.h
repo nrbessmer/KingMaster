@@ -111,15 +111,13 @@ namespace tui
     }
 
     // Header: logo, product name, TULLY EDM VIBE, subtitle + version. Footer: (c) + email.
-    inline void paintHeader (juce::Graphics& g, const juce::Image& logo, const juce::String& title, const juce::String& subtitle, juce::Colour accent)
+    // (slate look, Nov 2026: the wordmark header shared with every plug-in; width = the editor's width,
+    //  textRight = where the header text must stop, e.g. the preset bar)
+    inline void paintHeader (juce::Graphics& g, const juce::Image& logo, const juce::String& title, const juce::String& subtitle, juce::Colour accent,
+                             int width = 0, int textRight = 0, int height = 70)
     {
-        if (logo.isValid()) g.drawImage (logo, juce::Rectangle<float> (12, 8, 58, 54), juce::RectanglePlacement::centred);
-        neon::glowText (g, title, { 80.0f, 8.0f, 420.0f, 32.0f }, accent, 26.0f);
-        juce::Font f (juce::FontOptions (11.0f, juce::Font::bold)); f.setExtraKerningFactor (0.16f);
-        g.setFont (f); g.setColour (Col::pink);
-        g.drawText ("TULLY EDM VIBE", 82, 40, 120, 14, juce::Justification::left);
-        g.setColour (Col::dim); g.setFont (juce::FontOptions (11.0f));
-        g.drawText (subtitle + "   v" + juce::String (JucePlugin_VersionString), 200, 40, 360, 14, juce::Justification::left);
+        const int w = width > 0 ? width : g.getClipBounds().getRight();
+        neon::paintHeader (g, { 0, 0, w, height }, logo, title, subtitle + "   v" + juce::String (JucePlugin_VersionString), accent, textRight);
     }
     inline void paintFooter (juce::Graphics& g, juce::Rectangle<int> area)
     {

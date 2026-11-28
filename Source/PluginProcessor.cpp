@@ -38,11 +38,12 @@ void KingMasterProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     monoScratchBuf.assign ((size_t) juce::jmax (1, samplesPerBlock) * 2, 0.0f);
     chain.prepare (sampleRate, juce::jmax (1, samplesPerBlock));
     setLatencySamples (chain.getLatency());
+    unlicensedDelay.prepare (juce::jmax (getTotalNumInputChannels(), getTotalNumOutputChannels()), getLatencySamples());
 }
 
 void KingMasterProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
-    if (! tully::licence().ok()) return;   // not activated yet: the sound passes through untouched
+    if (! tully::licence().ok()) { unlicensedDelay.process (buffer); return; }   // not activated yet: the sound passes through untouched
 
     juce::ScopedNoDenormals nd;
     midi.clear();

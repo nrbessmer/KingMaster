@@ -466,8 +466,11 @@ namespace tsyn
                 for (int i = 0; i < n; ++i)
                 {
                     const float d = delaySmoothed.getNextValue();
-                    float rp = (float) dpos - d; while (rp < 0) rp += (float) D;
-                    const int i0 = (int) rp; const float fr = rp - (float) i0; const int i1 = (i0 + 1) % D;
+                    // the read position in double: in float, a tiny negative position plus D rounds to exactly D and
+                    // read one sample past the buffer (garbage, even NaN, that the feedback then kept)
+                    double rp = (double) dpos - (double) d; while (rp < 0.0) rp += (double) D;
+                    int i0 = (int) rp; if (i0 >= D) { i0 -= D; rp -= (double) D; }
+                    const float fr = (float) (rp - (double) i0); const int i1 = (i0 + 1) % D;
                     const float yl = dl[(size_t) i0] + fr * (dl[(size_t) i1] - dl[(size_t) i0]);
                     const float yr = dr[(size_t) i0] + fr * (dr[(size_t) i1] - dr[(size_t) i0]);
                     lpL += 0.35f * (yl - lpL); lpR += 0.35f * (yr - lpR);

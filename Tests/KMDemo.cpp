@@ -9,7 +9,7 @@
 #include "../Source/PluginEditor.h"
 #include <cstdio>
 
-static constexpr int W = 1080, EH = 822, CAP = 98, H = EH + CAP, FPS = 30;
+static constexpr int W = 1080, EH = 970, CAP = 98, H = EH + CAP, FPS = 30;
 static constexpr double SR = 48000.0;
 static constexpr int SPF = (int) (SR / FPS), BS = SPF / 4;
 

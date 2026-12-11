@@ -79,7 +79,7 @@ void KingMasterProcessor::loadPreset (int index)
 {
     if (! juce::isPositiveAndBelow (index, (int) kmaster::presets().size())) return;
     // a preset never switches the streaming check off, and only the streaming presets change what it checks for
-    juce::StringArray keep { "compare", "stream_check" };
+    juce::StringArray keep { "compare", "stream_check", "deep" };   // a preset never switches the engine
     const auto& pr = kmaster::presets()[(size_t) index];
     if (! juce::String (pr.settings).contains ("platform=")) keep.add ("platform");
     tsyn::applyPreset (apvts, pr, keep);
@@ -121,7 +121,10 @@ void KingMasterProcessor::setStateInformation (const void* data, int size)
             currentPreset = juce::jlimit (0, getNumPrograms() - 1, (int) st.getProperty ("preset", 0));
             kmaster::Learned l; l.fromTree (st.getChildWithName ("LEARNED"));
             st.removeChild (st.getChildWithName ("LEARNED"), nullptr);
+            // sessions saved before 1.7 have no DEEP parameter: they keep the sound they were mixed with
+            const bool legacy = ! st.getChildWithProperty ("id", "deep").isValid();
             apvts.replaceState (st);
+            if (legacy) if (auto* d = apvts.getParameter ("deep")) d->setValueNotifyingHost (0.0f);
             if (l.valid) chain.restoreLearned (l);
         }
 }

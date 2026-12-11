@@ -108,6 +108,21 @@ private:
     int platform = 0, hoverX = -1, tick = 0; bool on = true;
 };
 
+// 1.7: the DEEP engine's status window: large neon-green (#39FF14) text that says what Mister Master is doing right now
+class DeepStatus : public juce::Component, public juce::SettableTooltipClient
+{
+public:
+    explicit DeepStatus (KingMasterProcessor& p) : proc (p)
+    { setTooltip ("What Mister Master is doing right now: learning, the six bands, the tonal match, the rider, the limiters and the loudness it reaches."); }
+    void paint (juce::Graphics& g) override;
+    void refresh();                                     // editor timer
+    juce::String headline;
+    juce::StringArray lines;
+private:
+    KingMasterProcessor& proc;
+    int tick = 0;
+};
+
 class KingMasterEditor : public juce::AudioProcessorEditor, private juce::Timer
 {
 public:
@@ -129,14 +144,16 @@ public:
     EqView eqView;
     StreamStrip stream;
     LoudnessGraph graph;
+    DeepStatus status;
+    tui::Toggle deepToggle;
     tui::LevelMeter gLow { "LOW", tui::Col::amber, -8.0f, 0.0f, true }, gMid { "MID", tui::Col::amber, -8.0f, 0.0f, true },
                     gHigh { "HIGH", tui::Col::amber, -8.0f, 0.0f, true }, gLim { "LIMIT", tui::Col::pink, -12.0f, 0.0f, true };
     std::vector<std::unique_ptr<tui::Knob>> knobs;
-    std::vector<tui::Knob*> loudK, tone, dyn, stereo, out;
+    std::vector<tui::Knob*> loudK, tone, dyn, stereo, out, deepK;
     tui::Toggle monoBass, compare;
     juce::TooltipWindow tooltips { this, 500 };
 private:
     int shownStyle = -1, shownLoud = -1;
-    juce::Rectangle<int> rStyle, rLoud, rLearn, rMeter, rStream, rGraph, rTone, rDyn, rStereo, rOut;
+    juce::Rectangle<int> rStyle, rLoud, rLearn, rMeter, rStream, rGraph, rTone, rDyn, rStereo, rOut, rDeep, rStatus;
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (KingMasterEditor)
 };

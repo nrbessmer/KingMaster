@@ -10,6 +10,7 @@
 
 namespace Col = tui::Col;
 static const juce::Colour gold (0xffffc23d);
+static const juce::Colour neonGreen (0xff39ff14);     // the status colour of every Tully tool
 
 //==============================================================================
 void LoudnessPanel::paint (juce::Graphics& g)
@@ -340,6 +341,70 @@ void LoudnessGraph::paint (juce::Graphics& g)
 }
 
 //==============================================================================
+void DeepStatus::refresh()
+{
+    auto& c = proc.chain;
+    auto sgn = [] (float v, int d = 1) { return (v > 0.04f ? "+" : "") + juce::String (v, d); };
+    const int ph = c.phase.load(); const float pr = c.progress.load();
+    const bool deep = c.deepOn.load();
+    const juce::String pc = juce::String (juce::roundToInt (pr * 100.0f)) + "%";
+    const float I = c.outLufsI.load(), tp = c.tpMax.load();
+    switch (ph)
+    {
+        case kmaster::Chain::Idle:     headline = "WAITING FOR AUDIO - PRESS PLAY"; break;
+        case kmaster::Chain::Spectrum: headline = "LISTENING TO YOUR TONE  " + pc; break;
+        case kmaster::Chain::Bands:    headline = juce::String (deep ? "MEASURING 6 BANDS  " : "MEASURING 3 BANDS  ") + pc; break;
+        case kmaster::Chain::Gain:     headline = "SETTING THE LOUDNESS  " + pc; break;
+        case kmaster::Chain::Check1:
+        case kmaster::Chain::Check2:   headline = "CHECKING THE OUTPUT LEVEL  " + pc; break;
+        default:                       headline = I > -70.0f ? "MASTERED  " + juce::String (I, 1) + " LUFS   PEAK " + (tp > -99.0f ? juce::String (tp, 1) : juce::String ("--.-")) + " dBTP" : juce::String ("MASTER READY"); break;
+    }
+    lines.clear();
+    const int ms = juce::roundToInt (1000.0 * c.getLatency() / juce::jmax (1.0, c.sampleRate()));
+    if (deep)
+    {
+        juce::String b6 = "6-BAND SQUEEZE ";
+        for (int i = 0; i < kmaster::kDeepBands; ++i) b6 << " " << juce::String (c.bandGr6Db[(size_t) i].load(), 1);
+        lines.add (b6 + " dB");
+        const float heard = c.tmHeardSecs.load();
+        lines.add (ph == kmaster::Chain::Done && heard >= 6.0f
+                       ? "TONAL MATCH   " + juce::String (c.tmBands.load()) + " BANDS   MAX " + juce::String (c.tmMaxDb.load(), 1) + " dB   2049-TAP LINEAR PHASE"
+                       : "TONAL MATCH   LISTENING " + juce::String (juce::jmin (6, (int) heard)) + " / 6 S");
+        lines.add ("RIDER " + sgn (c.riderDbA.load()) + " dB   SERVO " + sgn (c.servoDbA.load()) + " dB   MONO " + sgn (c.monoDbA.load()) + " dB   GUARD " + juce::String (c.guardDbA.load(), 1) + " dB");
+        lines.add ("8X WARMTH   LIMITERS " + juce::String (c.lim1GrDb.load(), 1) + " / " + juce::String (c.limGr.load(), 1) + " dB   DELAY " + juce::String (ms) + " MS");
+    }
+    else
+    {
+        lines.add ("CLASSIC ENGINE - DEEP MASTER IS OFF");
+        lines.add ("3-BAND SQUEEZE  " + juce::String (c.bandGrDb[0].load(), 1) + " " + juce::String (c.bandGrDb[1].load(), 1) + " " + juce::String (c.bandGrDb[2].load(), 1) + " dB");
+        lines.add ("LIMITER " + juce::String (c.limGr.load(), 1) + " dB   DELAY " + juce::String (ms) + " MS");
+        lines.add ("SWITCH DEEP MASTER ON FOR THE FULL CHAIN");
+    }
+    ++tick; repaint();
+}
+
+void DeepStatus::paint (juce::Graphics& g)
+{
+    auto r = getLocalBounds().toFloat();
+    g.setColour (juce::Colour (0xf00a0e0b)); g.fillRoundedRectangle (r, 8.0f);
+    for (int i = 3; i >= 1; --i) { g.setColour (neonGreen.withAlpha (0.07f * (float) (4 - i))); g.drawRoundedRectangle (r.reduced (0.5f + (float) i), 8.0f, 2.0f); }
+    g.setColour (neonGreen); g.drawRoundedRectangle (r.reduced (0.5f), 8.0f, 1.5f);
+    auto b = getLocalBounds().reduced (16, 8);
+    auto mono = [] (float sz) { return juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), sz, juce::Font::bold)); };
+    // a soft glow behind the text, then the text itself
+    auto neon = [&] (const juce::String& t, juce::Rectangle<int> a, float sz)
+    {
+        g.setFont (mono (sz));
+        g.setColour (neonGreen.withAlpha (0.22f));
+        for (const juce::Point<int> o : std::array<juce::Point<int>, 4> { juce::Point<int> (-1, 0), juce::Point<int> (1, 0), juce::Point<int> (0, -1), juce::Point<int> (0, 1) }) g.drawFittedText (t, a.translated (o.x, o.y), juce::Justification::centredLeft, 1, 0.75f);
+        g.setColour (neonGreen); g.drawFittedText (t, a, juce::Justification::centredLeft, 1, 0.75f);
+    };
+    const bool blink = (tick / 10) % 2 == 0;
+    neon (juce::String (proc.chain.deepOn.load() ? "DEEP ENGINE " : "STATUS ") + (blink ? juce::String (juce::CharPointer_UTF8 ("\xe2\x97\x8f")) : juce::String (" ")) + "  " + headline, b.removeFromTop (34), 24.0f);
+    for (auto& l : lines) neon (l, b.removeFromTop (24), 18.0f);
+}
+
+//==============================================================================
 KingMasterEditor::KingMasterEditor (KingMasterProcessor& p)
     : AudioProcessorEditor (&p), proc (p), presetBar (kmaster::presets()),
       style (p.apvts, "style", { "WARM: fuller lows, softer highs, a little more tape warmth. Great for hip-hop, R&B, lo-fi and acoustic.",
@@ -348,7 +413,8 @@ KingMasterEditor::KingMasterEditor (KingMasterProcessor& p)
       loudness (p.apvts, "loudness", { "LOW: about -14 LUFS. Matches streaming services, keeps the most dynamics.",
                                        "MEDIUM: about -11 LUFS. Loud and punchy, still dynamic.",
                                        "HIGH: about -8 LUFS. Club / competitive loudness." }, Col::pink),
-      learnPanel (p.chain), meter (p.chain), eqView (p.chain), stream (p), graph (p),
+      learnPanel (p.chain), meter (p.chain), eqView (p.chain), stream (p), graph (p), status (p),
+      deepToggle (p.apvts, "deep", "DEEP MASTER", neonGreen, "ON: 6 look-ahead bands, live tonal match, loudness rider, mono guard, 8x warmth and two limiters. OFF: the 1.6 sound, for sessions you already mixed with."),
       monoBass (p.apvts, "mono_bass", "MONO BASS", gold, "Keeps everything below 120 Hz in mono: tighter low end on club systems and vinyl."),
       compare (p.apvts, "compare", "COMPARE", Col::cyan, "Hear your original mix at the same loudness as the master, so you judge the sound, not the volume.")
 {
@@ -376,14 +442,18 @@ KingMasterEditor::KingMasterEditor (KingMasterProcessor& p)
     k (stereo, "width", "WIDTH", Col::violet, "Stereo width: 0% = mono, 100% = as mixed, 200% = extra wide.");
     k (out, "ceiling", "CEILING", Col::cyan, "Maximum true-peak level. -1 dBTP is safest for streaming.");
 
+    k (deepK, "tonal_match", "TONAL MATCH", neonGreen, "How far the live, linear-phase tonal match follows your style's target curve while the song plays.");
+    k (deepK, "rider", "RIDER", neonGreen, "A slow gain rider that holds the master near its loudness target all through the song. 0 = off.");
+    k (deepK, "guard", "MONO GUARD", neonGreen, "Narrows a band by itself where left and right would cancel in mono. 0 = off.");
+
     meter.getTarget = [this] { return kmaster::targetLufs ((int) proc.apvts.getRawParameterValue ("loudness")->load()) + proc.apvts.getRawParameterValue ("loud_trim")->load(); };
     learnPanel.getTarget = meter.getTarget;
     gLow.setTooltip ("Low band compression (below 150 Hz)."); gMid.setTooltip ("Mid band compression."); gHigh.setTooltip ("High band compression (above 4 kHz).");
     gLim.setTooltip ("Limiter gain reduction.");
 
-    for (juce::Component* c : std::initializer_list<juce::Component*> { &presetBar, &links, &style, &loudness, &learnPanel, &meter, &eqView, &stream, &graph, &gLow, &gMid, &gHigh, &gLim, &monoBass, &compare })
+    for (juce::Component* c : std::initializer_list<juce::Component*> { &presetBar, &links, &style, &loudness, &learnPanel, &meter, &eqView, &stream, &graph, &status, &deepToggle, &gLow, &gMid, &gHigh, &gLim, &monoBass, &compare })
         addAndMakeVisible (c);
-    setSize (1080, 822);
+    setSize (1080, 970);
     startTimerHz (20);
 
     tully::addActivation (*this);   // activation screen until this Mac is licensed
@@ -399,7 +469,7 @@ void KingMasterEditor::timerCallback()
     gLow.setValue (proc.chain.bandGrDb[0].load()); gMid.setValue (proc.chain.bandGrDb[1].load()); gHigh.setValue (proc.chain.bandGrDb[2].load());
     gLim.setValue (proc.chain.limGr.load());
     meter.repaint(); learnPanel.repaint(); eqView.repaint();
-    stream.refresh(); graph.refresh();
+    stream.refresh(); graph.refresh(); status.refresh();
 }
 
 void KingMasterEditor::paint (juce::Graphics& g)
@@ -415,6 +485,7 @@ void KingMasterEditor::paint (juce::Graphics& g)
     tui::paintGlassSection (g, rDyn, "DYNAMICS", Col::pink);
     tui::paintGlassSection (g, rStereo, "STEREO", Col::violet);
     tui::paintGlassSection (g, rOut, "OUTPUT", Col::cyan);
+    tui::paintGlassSection (g, rDeep, "DEEP ENGINE", neonGreen);
     // style / loudness descriptions
     auto desc = [&g] (juce::Rectangle<int> r, const juce::String& t)
     { g.setColour (Col::dim); g.setFont (juce::FontOptions (11.0f)); g.drawFittedText (t, r, juce::Justification::topLeft, 4); };
@@ -443,7 +514,17 @@ void KingMasterEditor::resized()
     stream.setBounds (rStream);
     rGraph = b.removeFromTop (116); b.removeFromTop (gap);
     graph.setBounds (rGraph);
-    auto rowB = b;
+    auto rowB = b.removeFromTop (258); b.removeFromTop (gap);
+    auto rowC = b;
+    rDeep = rowC.removeFromLeft (330); rowC.removeFromLeft (gap);
+    rStatus = rowC;
+    status.setBounds (rStatus);
+    {
+        auto a = rDeep.reduced (8, 6); a.removeFromTop (24);
+        deepToggle.setBounds (a.removeFromBottom (26));
+        const int w = a.getWidth() / (int) deepK.size();
+        for (auto* kk : deepK) kk->setBounds (a.removeFromLeft (w).withSizeKeepingCentre (juce::jmin (w, 90), juce::jmin (a.getHeight(), 100)));
+    }
     rStyle = rowA.removeFromLeft (280); rowA.removeFromLeft (gap);
     rLoud = rowA.removeFromLeft (280); rowA.removeFromLeft (gap);
     rMeter = rowA.removeFromRight (250); rowA.removeFromRight (gap);

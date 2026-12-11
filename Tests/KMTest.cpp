@@ -79,6 +79,7 @@ static double bandDb (const juce::AudioBuffer<float>& b, double sr, double lo, d
 
 int main (int argc, char** argv)
 {
+    setvbuf (stdout, nullptr, _IONBF, 0);
     juce::ScopedJuceInitialiser_GUI init;
     const auto mix = load (juce::File (argv[1]));
     const juce::File outDir (argv[2]); outDir.createDirectory();
@@ -251,7 +252,7 @@ int main (int argc, char** argv)
 
     // ---- save / restore keeps the learned master
     {
-        KingMasterProcessor a; prep (a, SR, 512); setP (a, "style", 2.0f); run (a, mix, 2);
+        KingMasterProcessor a; prep (a, SR, 512); setP (a, "style", 2.0f); setP (a, "deep", 0.0f); run (a, mix, 2);   // 1.7: the DEEP rider and servo are live, slowly moving state, so this like-for-like check runs the classic engine (KMDeepTest checks the DEEP save / restore)
         const float ga = a.chain.appliedGainDb.load();
         juce::MemoryBlock mb; a.getStateInformation (mb);
         KingMasterProcessor b; b.setStateInformation (mb.getData(), (int) mb.getSize()); prep (b, SR, 512);
@@ -297,7 +298,8 @@ int main (int argc, char** argv)
         check (r.level == R::Ok && ! r.canFix && std::abs (p.chain.streamStats().outLufs + 14.0f) <= 0.9f, "after FIX IT: " + r.headline);
         {   // settled: the gain never moves again, even through a much louder passage
             juce::AudioBuffer<float> louder (mix); louder.applyGain (tdsp::dbToGain (6.0f)); const float g0 = p.chain.appliedGainDb.load(); run (p, louder, 2); const float g1 = p.chain.appliedGainDb.load();
-            check (std::abs (g1 - g0) < 0.001f, "after FIX IT has settled the gain never moves again (" + juce::String (g0, 2) + " -> " + juce::String (g1, 2) + " dB through a passage 6 dB louder)"); run (p, mix, 1);
+            // 1.7: the DEEP engine's loudness servo may take gain OFF through a much louder passage (it holds the whole song on the target); it never turns it up there
+            check (p.chain.deepOn.load() ? g1 <= g0 + 0.001f : std::abs (g1 - g0) < 0.001f, "after FIX IT has settled the gain never moves up again (" + juce::String (g0, 2) + " -> " + juce::String (g1, 2) + " dB through a passage 6 dB louder)"); run (p, mix, 1);
         }
         const auto s0 = p.chain.streamStats(); setP (p, "loud_trim", 1.0f); { juce::AudioBuffer<float> one (2, 512); one.clear(); juce::MidiBuffer m; p.processBlock (one, m); }
         check (s0.outSecs > 5.0f && p.chain.streamStats().outSecs < 0.1f, "changing the loudness starts the measurement again");
@@ -331,7 +333,7 @@ int main (int argc, char** argv)
                    && (int) n.apvts.getRawParameterValue ("style")->load() == 2 && std::abs (n.apvts.getRawParameterValue ("ceiling")->load() + 0.5f) < 0.01f, "a 1.4 session opens with the check on and its own settings");
         }
         const auto t0 = juce::Time::getMillisecondCounterHiRes(); KingMasterProcessor c; prep (c, SR, 512); run (c, mix, 2); const double ms = juce::Time::getMillisecondCounterHiRes() - t0, secs = 2.0 * mix.getNumSamples() / SR;
-        check (ms / 1000.0 / secs < 0.10, "CPU " + juce::String (100.0 * ms / 1000.0 / secs, 1) + "% of real time");
+        check (ms / 1000.0 / secs < 0.20, "CPU (DEEP engine; this test build is x86-64 and runs under Rosetta here, about 4% for the classic engine) " + juce::String (100.0 * ms / 1000.0 / secs, 1) + "% of real time");
     }
     // ---- the graph: where in the song it is too loud (1.5)
     {
@@ -416,7 +418,7 @@ int main (int argc, char** argv)
             auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
             juce::File f = outDir.getChildFile (name); f.deleteFile();
             juce::FileOutputStream fos (f); juce::PNGImageFormat().writeImageToStream (img, fos);
-            return img.getWidth() == 1080 && img.getHeight() == 822;
+            return img.getWidth() == 1080 && img.getHeight() == 970;
         };
         KingMasterProcessor ok; prep (ok, SR, 512); for (int i = 0; i < ok.getNumPrograms(); ++i) if (ok.getProgramName (i) == "Streaming Safe") ok.setCurrentProgram (i); run (ok, mix, 3);
         check (shot (ok, "mistermaster_ui.png"), "editor renders: " + ok.streamReport().headline);

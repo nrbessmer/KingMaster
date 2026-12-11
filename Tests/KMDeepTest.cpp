@@ -70,6 +70,7 @@ int main (int, char** argv)
 {
     setvbuf (stdout, nullptr, _IONBF, 0);
     juce::ScopedJuceInitialiser_GUI init;
+    juce::SystemStats::setApplicationCrashHandler ([] (void*) { printf ("CRASH backtrace:\n%s\n", juce::SystemStats::getStackBacktrace().toRawUTF8()); fflush (stdout); });
     juce::AudioFormatManager fm; fm.registerBasicFormats();
     std::unique_ptr<juce::AudioFormatReader> rd (fm.createReaderFor (juce::File (argv[1])));
     juce::AudioBuffer<float> mix (2, (int) rd->lengthInSamples); rd->read (&mix, 0, mix.getNumSamples(), 0, true, true);
@@ -122,6 +123,7 @@ int main (int, char** argv)
         check (peak == kmaster::LinearPhaseEq::getLatency(), "linear-phase EQ delay is " + juce::String (peak) + " samples (1024)");
     }
 
+    printf ("sizeof(KingMasterProcessor) = %zu bytes\n", sizeof (KingMasterProcessor)); fflush (stdout);
     // ---- latency is the same for both engines and matches what is heard
     {
         std::mt19937 rng (7); std::normal_distribution<float> nd (0.0f, 0.05f);
@@ -129,8 +131,15 @@ int main (int, char** argv)
         int lat[2] {}, heard[2] {};
         for (int deep = 0; deep < 2; ++deep)
         {
-            KingMasterProcessor p; prep (p); setP (p, "deep", (float) deep); lat[deep] = p.getLatencySamples();
+            if (getenv ("KMD_TRACE")) { printf ("trace: construct deep=%d\n", deep); fflush (stdout); }
+            KingMasterProcessor p;
+            if (getenv ("KMD_TRACE")) { printf ("trace: prepare\n"); fflush (stdout); }
+            prep (p);
+            if (getenv ("KMD_TRACE")) { printf ("trace: set deep, latency\n"); fflush (stdout); }
+            setP (p, "deep", (float) deep); lat[deep] = p.getLatencySamples();
+            if (getenv ("KMD_TRACE")) { printf ("trace: run (latency %d)\n", lat[deep]); fflush (stdout); }
             auto o = run (p, noise, 1);
+            if (getenv ("KMD_TRACE")) { printf ("trace: ran\n"); fflush (stdout); }
             // correlation lag over the last second
             const int w0 = 48000 * 3, w = 24000; double best = -1e30; int bl = 0;
             for (int lag = lat[deep] - 40; lag <= lat[deep] + 40; ++lag)
